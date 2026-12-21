@@ -64,7 +64,7 @@ const DEF_SETTINGS = {
   ],
   budgets: {}, foods: []
 };
-const S = { settings: null, days: {}, money: {}, plans: {}, savings: null, chat: null };
+const S = { settings: null, days: {}, money: {}, plans: {}, savings: null, chat: null, training: null };
 const CFG = window.APP_CONFIG || {};
 const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey);
 let user = null, mode = "connecting";
@@ -83,6 +83,7 @@ function applyLocal(path, data) {
   if (col === "settings") S.settings = data;
   else if (col === "chat") S.chat = data;
   else if (col === "savings") S.savings = data;
+  else if (col === "training") S.training = data;
   else if (col === "days") S.days[id] = data;
   else if (col === "money") S.money[id] = data;
   else if (col === "plans") S.plans[id] = data;
@@ -121,7 +122,7 @@ async function flushQueue() {
 async function loadAll() {
   const { data, error } = await sb.from("docs").select("path,data");
   if (error) { mode = "error"; setSync(); return; }
-  const fresh = { settings: null, days: {}, money: {}, plans: {}, savings: null, chat: null };
+  const fresh = { settings: null, days: {}, money: {}, plans: {}, savings: null, chat: null, training: null };
   Object.assign(S, fresh);
   data.forEach(r => applyLocal(r.path, r.data));
   Object.keys(queue).forEach(p => applyLocal(p, queue[p].data));
@@ -198,7 +199,7 @@ function authErr(e) {
   if (m.includes("already registered")) return "Такой аккаунт уже есть. Войди.";
   return "Не получилось: " + (e && e.message || "ошибка сети");
 }
-async function logout() { await sb.auth.signOut(); user = null; try { localStorage.removeItem(LS); localStorage.removeItem(LQ); } catch (e) {} queue = {}; Object.assign(S, { settings: null, days: {}, money: {}, plans: {}, savings: null, chat: null }); authMode = "in"; showLogin(); }
+async function logout() { await sb.auth.signOut(); user = null; try { localStorage.removeItem(LS); localStorage.removeItem(LQ); } catch (e) {} queue = {}; Object.assign(S, { settings: null, days: {}, money: {}, plans: {}, savings: null, chat: null, training: null }); authMode = "in"; showLogin(); }
 
 /* ---------- calculations ---------- */
 function lastWeight(upTo) {
@@ -233,6 +234,7 @@ function monthTotals(ym) {
 const VIEWS_LIST = [
   ["today", "Сегодня", '<path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/><circle cx="12" cy="12" r="4"/>'],
   ["chat", "Чат", '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>'],
+  ["train", "Тренировки", '<path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/>'],
   ["food", "Питание", '<path d="M7 3v8a3 3 0 0 0 6 0V3M10 3v18M17 3c-1.7 1.5-2.5 4-2.5 7H17v11"/>'],
   ["stats", "Аналитика", '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],
   ["setup", "Профиль", '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>']
@@ -300,6 +302,8 @@ function vToday() {
       <label class="f">Шаги<input type="number" inputmode="numeric" id="b-s" data-field="steps" value="${d.steps ?? ""}"></label>
     </div>
   </div>
+
+  ${trTodayCard(k)}
 
   <div class="card">
     <div class="card-h"><h2>Спорт</h2><span class="meta">${sum(d.workouts.map(x => x.min))} мин · ${Math.round(burned(d))} ккал</span></div>
@@ -571,8 +575,122 @@ function lineChart(pts, target) {
   return o + `</svg>`;
 }
 
+/* ---------- training program («Тренировки на попу», 8 weeks from 21.12.2026) ---------- */
+// w: start weight kg, s: step every 2 weeks, p: pair of dumbbells, t: hold seconds, side: per side. Ticks sync via docs path training/main.
+const TR_START = "2026-12-21", TR_WEEKS = 8, TR_ORDER = ["mon", "wed", "fri"];
+const TR_PLAN = {
+  mon: { name: "Понедельник", focus: "Ягодицы: силовой день", ex: [
+    { n: "Ягодичный мост от дивана с гантелью", sets: 4, r: "10–12", w: 16, s: 2, tip: "Лопатки на краю дивана, гантель на бёдрах. Вверху сожми ягодицы на 2 секунды, подбородок к груди.", q: "ягодичный мост от дивана с гантелью" },
+    { n: "Румынская тяга", sets: 3, r: "10–12", w: 8, s: 1, p: 1, tip: "Колени чуть согнуты, таз уходит назад, спина ровная. Опускай гантели до середины голени.", q: "румынская тяга с гантелями" },
+    { n: "Болгарские выпады", sets: 3, r: "10 на ногу", w: 4, s: 1, p: 1, tip: "Задняя нога на диване, корпус чуть наклонён вперёд — так работают ягодицы, а не квадрицепс.", q: "болгарские выпады с гантелями ягодицы" },
+    { n: "Тяга гантели в наклоне одной рукой", sets: 3, r: "12 на руку", w: 8, s: 1, tip: "Колено и рука на опоре, тяни локоть к поясу, а не плечо к уху.", q: "тяга гантели одной рукой в наклоне" },
+    { n: "Мёртвый жук", sets: 3, r: "10 на сторону", w: 0, tip: "Поясница прижата к полу всё время. Медленно, с выдохом на выпрямлении.", q: "упражнение мёртвый жук" }] },
+  wed: { name: "Среда", focus: "Ягодицы и верх тела", ex: [
+    { n: "Приседания с гантелью у груди", sets: 4, r: "12", w: 12, s: 2, tip: "Гантель вертикально у груди, приседай глубоко, до параллели и ниже, колени в сторону носков.", q: "гоблет присед с гантелью" },
+    { n: "Ягодичный мост на одной ноге", sets: 3, r: "12 на ногу", w: 0, s: 2, tip: "Таз не перекашивай. Вес кладёшь на бедро рабочей ноги.", q: "ягодичный мост на одной ноге" },
+    { n: "Отведение ноги лёжа на боку", sets: 3, r: "15–20 на ногу", w: 0, tip: "Носок чуть вниз, нога немного назад. Работает верх ягодицы — он даёт округлую форму.", q: "отведение ноги лёжа на боку средняя ягодичная" },
+    { n: "Жим гантелей лёжа на полу", sets: 3, r: "12", w: 6, s: 1, p: 1, tip: "Локти под углом 45° к телу, касаешься пола трицепсом и выжимаешь вверх.", q: "жим гантелей лёжа на полу" },
+    { n: "Планка на предплечьях", sets: 3, t: 30, tip: "Тело одной линией, ягодицы напряжены, живот подтянут. Дыши ровно.", q: "планка на предплечьях" }] },
+  fri: { name: "Пятница", focus: "Ягодицы: объёмный день", ex: [
+    { n: "Приседания сумо с гантелью", sets: 4, r: "12", w: 16, s: 2, tip: "Широкая стойка, носки в стороны, гантель висит между ног. Опускайся глубоко.", q: "присед сумо с гантелью" },
+    { n: "Выпады назад", sets: 3, r: "10 на ногу", w: 6, s: 1, p: 1, tip: "Шаг назад длинный, толкайся пяткой передней ноги.", q: "выпады назад с гантелями" },
+    { n: "Ягодичный мост с паузой", sets: 3, r: "15", w: 12, s: 2, tip: "Пауза 3 секунды в верхней точке на каждом повторении.", q: "ягодичный мост с паузой гантель" },
+    { n: "Жим гантелей вверх сидя", sets: 3, r: "10–12", w: 4, s: 1, p: 1, tip: "Спина прижата к спинке стула, не прогибайся в пояснице.", q: "жим гантелей сидя вверх" },
+    { n: "Боковая планка", sets: 3, t: 20, side: 1, tip: "Локоть под плечом, таз не провисает. Можно с колена, если тяжело.", q: "боковая планка на локте" }] }
+};
+const TR_RULES = [
+  "Перед тренировкой 5 минут разминки: ходьба, круги тазом, 15 мостиков без веса.",
+  "Отдых между подходами 60–90 секунд, в мосте и приседаниях до 2 минут.",
+  "Последние 2 повторения в подходе должны даваться тяжело, но с чистой техникой. Если легко, бери на 2 кг больше, не дожидаясь следующей недели.",
+  "Если не получается сделать нижнюю границу повторений, оставь вес прошлой недели.",
+  "В остальные дни дорожка от 70 минут, в дни тренировок ещё 40–45 минут."
+];
+const trYt = q => "https://www.youtube.com/results?search_query=" + encodeURIComponent(q + " техника");
+const trWeekOf = k => Math.min(TR_WEEKS, Math.max(1, Math.floor((parseKey(k) - parseKey(TR_START)) / 864e5 / 7) + 1));
+const trDayOf = k => { const dow = parseKey(k).getDay(); return dow <= 1 ? "mon" : dow <= 3 ? "wed" : "fri"; };
+const trDate = (w, day) => addDays(TR_START, (w - 1) * 7 + TR_ORDER.indexOf(day) * 2);
+const trKey = (w, day) => `w${w}-${day}`;
+function trDateToSession(k) { // a calendar date that is a planned training day → its session, else null
+  const n = Math.round((parseKey(k) - parseKey(TR_START)) / 864e5); if (n < 0 || n >= TR_WEEKS * 7) return null;
+  const i = [0, 2, 4].indexOf(n % 7); return i < 0 ? null : { w: Math.floor(n / 7) + 1, day: TR_ORDER[i] };
+}
+function trLoad(x, w) {
+  const st = Math.floor((w - 1) / 2);
+  if (x.t) return { v: (x.t + 5 * st) + " с", l: x.side ? "на каждую сторону" : "удержание" };
+  if (!x.w && !x.s) return { v: "свой вес", l: "без гантелей" };
+  const kg = Math.min(40, x.w + (x.s || 0) * st);
+  if (!kg) return { v: "свой вес", l: "с 3-й недели гантель" };
+  return { v: (x.p ? "2 × " : "") + kg + " кг", l: x.p ? "по гантели в руку" : "одна гантель" };
+}
+function getTraining() { return { done: {}, ...(S.training || {}) }; }
+function trStats(w, day) {
+  const p = TR_PLAN[day], d = getTraining().done[trKey(w, day)] || {};
+  const total = sum(p.ex.map(x => x.sets)), cnt = Object.values(d).filter(Boolean).length;
+  return { total, cnt: Math.min(cnt, total) };
+}
+function trToggle(w, day, id, on) {
+  const key = trKey(w, day), before = trStats(w, day);
+  const t = clone(getTraining()); t.done[key] = { ...(t.done[key] || {}), [id]: on };
+  if (!on) delete t.done[key][id];
+  put("training/main", t);
+  const after = trStats(w, day);
+  // A finished session goes into «Спорт» on the Today tab once, as a strength workout.
+  if (after.cnt === after.total && before.cnt < before.total) {
+    const k = todayKey();
+    if (!getDay(k).workouts.some(x => x.tr === key)) {
+      const kg = lastWeight(k) || 65, min = 45;
+      mutDay(k, d => d.workouts.push({ id: uid(), type: "Силовая", min, kcal: SPORTS["Силовая"] * kg * min / 60, tr: key }));
+      toast("Тренировка сделана. Записала в «Спорт»: силовая, 45 минут");
+    }
+  }
+}
+function vTrain() {
+  if (!ui.trW) { ui.trW = trWeekOf(todayKey()); ui.trD = trDayOf(todayKey()); }
+  const w = ui.trW, day = ui.trD, p = TR_PLAN[day], key = trKey(w, day), d = getTraining().done[key] || {}, st = trStats(w, day);
+  const today = trDateToSession(todayKey());
+  return `
+  <div><div class="eyebrow">Тренировки · дома с гантелями</div><h1>Программа на попу</h1>
+    <p class="small muted" style="margin:6px 0 0">3 раза в неделю по 45–50 минут. Вес растёт раз в 2 недели. Отмечай сделанные подходы.</p></div>
+  <div class="stack" style="gap:8px">
+    <div class="eyebrow">Неделя программы</div>
+    <div class="tr-weeks">${Array.from({ length: TR_WEEKS }, (_, i) => `<button data-act="trw" data-n="${i + 1}" class="${i + 1 === w ? "on" : ""}" aria-pressed="${i + 1 === w}">${i + 1}${trStats(i + 1, "mon").cnt + trStats(i + 1, "wed").cnt + trStats(i + 1, "fri").cnt ? "<i></i>" : ""}</button>`).join("")}</div>
+    <div class="seg tr-days">${TR_ORDER.map(k => { const s = trStats(w, k); return `<button data-act="trd" data-d="${k}" class="${k === day ? "on" : ""}" aria-pressed="${k === day}">${TR_PLAN[k].name}${s.cnt === s.total ? " ✓" : ""}</button>`; }).join("")}</div>
+  </div>
+  <div class="card">
+    <div class="card-h"><div><div class="eyebrow">${esc(p.focus)}</div><h2>${p.name}, неделя ${w}</h2></div><span class="meta">${prettyDay(trDate(w, day))}${today && today.w === w && today.day === day ? " · сегодня" : ""}</span></div>
+    <div class="macro"><div class="l"><span>Сделано подходов</span><span>${st.cnt} из ${st.total}</span></div>${bar(st.cnt / st.total, "good")}</div>
+  </div>
+  ${p.ex.map((x, i) => { const L = trLoad(x, w); return `
+  <div class="card tr-ex">
+    <div class="tr-h"><span class="tr-n">${i + 1}</span><h3>${esc(x.n)}</h3></div>
+    <div class="grid2">
+      <div class="tile"><span class="v">${x.sets} × ${esc(x.t ? L.v : x.r)}</span><span class="k">${x.t ? "подходы × " + L.l : "подходы × повторения"}</span></div>
+      <div class="tile"><span class="v">${esc(x.t ? "свой вес" : L.v)}</span><span class="k">${esc(x.t ? "без гантелей" : L.l)}</span></div>
+    </div>
+    <p class="small muted" style="margin:0">${esc(x.tip)}</p>
+    <div class="row" style="justify-content:space-between">
+      <div class="tr-sets">${Array.from({ length: x.sets }, (_, s) => { const id = i + "-" + s; return `<label><input type="checkbox" data-act="trset" data-id="${id}" ${d[id] ? "checked" : ""}><span title="Подход ${s + 1}">${s + 1}</span></label>`; }).join("")}</div>
+      <a class="tr-vid" href="${trYt(x.q)}" target="_blank" rel="noopener">Видео техники ↗</a>
+    </div>
+  </div>`; }).join("")}
+  <div class="card">
+    <h2>Как тренироваться, чтобы был результат</h2>
+    <ul class="tr-rules">${TR_RULES.map(r => `<li>${esc(r)}</li>`).join("")}</ul>
+    <div class="tr-warn"><strong>После операции:</strong> без скручиваний и подъёмов ног лёжа, выдыхай на усилии и не задерживай дыхание. Если тянет или болит внизу живота, снизь вес или остановись.</div>
+    <div class="small muted">Стартовые веса — ориентир для начала, подстрой их по первой тренировке. Видео ведут на поиск YouTube по технике упражнения.</div>
+  </div>`;
+}
+function trTodayCard(k) {
+  const s = trDateToSession(k); if (!s) return "";
+  const p = TR_PLAN[s.day], st = trStats(s.w, s.day);
+  return `<div class="card">
+    <div class="card-h"><div><div class="eyebrow">Тренировка по программе</div><h2>${p.name}, неделя ${s.w}</h2></div><button class="btn sm${st.cnt < st.total ? " pri" : ""}" data-act="tropen" data-w="${s.w}" data-d="${s.day}">${st.cnt ? (st.cnt < st.total ? "Продолжить" : "Открыть") : "Начать"}</button></div>
+    <div class="macro"><div class="l"><span>${esc(p.focus)}</span><span>${st.cnt} из ${st.total} подходов</span></div>${bar(st.cnt / st.total, "good")}</div>
+  </div>`;
+}
+
 /* ---------- render ---------- */
-const VIEWS = { today: vToday, chat: vChat, food: vFood, money: vMoney, goals: vGoals, stats: vStats, setup: vSetup };
+const VIEWS = { today: vToday, train: vTrain, chat: vChat, food: vFood, money: vMoney, goals: vGoals, stats: vStats, setup: vSetup };
 function render() {
   if (!user) return;
   const main = $("#main");
@@ -619,6 +737,9 @@ document.addEventListener("click", e => {
   else if (a === "buildplan") buildPlan();
   else if (a === "scale") mutDay(k, d => { const cur = b.dataset.field.split(".").reduce((o, x) => o && o[x], d); setPath(d, b.dataset.field, cur === +b.dataset.n ? null : +b.dataset.n); });
   else if (a === "water") mutDay(k, d => d.water = Math.max(0, (d.water || 0) + +b.dataset.n));
+  else if (a === "trw") { ui.trW = +b.dataset.n; render(); }
+  else if (a === "trd") { ui.trD = b.dataset.d; render(); }
+  else if (a === "tropen") { ui.trW = +b.dataset.w; ui.trD = b.dataset.d; ui.view = "train"; try { history.replaceState(null, "", "#train"); } catch (er) {} window.scrollTo(0, 0); render(); }
   else if (a === "delwork") mutDay(k, d => d.workouts = d.workouts.filter(w => w.id !== b.dataset.id));
   else if (a === "meal") { ui.meal = b.dataset.m; render(); }
   else if (a === "addfood") {
@@ -674,6 +795,7 @@ document.addEventListener("change", e => {
     mutDay(k, d => { const t = d.tasks.find(x => x.id === id); if (t) t.done = el.checked; });
     if (t0 && t0.goalId) mutPlan(ymOf(k), p => { const g = p.goals.find(x => x.id === t0.goalId); if (g) g.progress = Math.max(0, g.progress + (el.checked ? 1 : -1)); });
   }
+  else if (el.dataset.act === "trset") trToggle(ui.trW, ui.trD, el.dataset.id, el.checked);
   else if (el.dataset.act === "vit") mutDay(k, d => d.health.vit = el.checked);
   else if (el.dataset.act === "gdone") mutPlan(ui.month, p => { const g = p.goals.find(x => x.id === el.dataset.id); if (g) g.done = el.checked; });
   else if (el.dataset.act === "budget") mutSettings(s => { const v = num(el.value); if (v) s.budgets[el.dataset.c] = v; else delete s.budgets[el.dataset.c]; });
@@ -779,6 +901,7 @@ async function importData(file) {
     const rows = [];
     if (d.settings) rows.push(["settings/main", d.settings]);
     if (d.savings) rows.push(["savings/main", d.savings]);
+    if (d.training) rows.push(["training/main", d.training]);
     ["days", "money", "plans"].forEach(c => Object.entries(d[c] || {}).forEach(([id, v]) => rows.push([c + "/" + id, v])));
     if (!rows.length) { toast("В файле нет данных ассистента"); return; }
     rows.forEach(([p, v]) => { applyLocal(p, v); queue[p] = { data: v, v: uid() }; });
