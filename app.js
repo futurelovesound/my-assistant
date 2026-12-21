@@ -1399,6 +1399,15 @@ setInterval(() => {
   if (ui.view === "today") render();
 }, 20000);
 
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").then(() => refreshPushState().then(render)).catch(() => {});
-else refreshPushState();
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
+    refreshPushState().then(render);
+    // Look for a new version every time the app comes back to the screen.
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(() => {});
+  // A new service worker took over: reload once so the new app.js is running.
+  const hadSW = !!navigator.serviceWorker.controller; let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadSW && !reloaded && !wkRun) { reloaded = true; location.reload(); } });
+}
+if (!("serviceWorker" in navigator)) refreshPushState();
 initDb();
