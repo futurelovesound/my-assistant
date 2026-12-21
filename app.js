@@ -705,21 +705,20 @@ const WK_RULES = [
   "Не держись за поручни: так тратится меньше калорий, а часы недосчитают шаги. Поручни — только чтобы поменять скорость или если теряешь равновесие.",
   "Наклон на этих дорожках меняется вручную, поэтому выставляй его до старта и не трогай до конца сессии.",
   "Если тяжело, снизь скорость на 0,5 км/ч, но не сокращай время. Время важнее скорости.",
-  "Шаги считай телефоном в кармане или часами. Ещё 2–3 тысячи наберутся дома за день.",
   "Если тянет или болит внизу живота, сбавь темп и сделай день полегче."
 ];
 const wkLvl = w => w <= 2 ? { base: 5, fast: 5.5, inc: "без наклона" } : w <= 4 ? { base: 5.3, fast: 6, inc: "нижний уровень" } : w <= 6 ? { base: 5.5, fast: 6.2, inc: "средний уровень" } : { base: 5.5, fast: 6.5, inc: "средний уровень" };
 const wkSeg = (m, v, t, w) => ({ m, v, t, w: !!w });
 function wkSessions(w, d) {
   const L = wkLvl(w), rest = !WK_STRENGTH.includes(d), long = d >= 5;
-  const morn = { name: "Утро", when: "06:15", inc: "без наклона", segs: [
-    wkSeg(15, 4.5, "Медитация на ходу: спокойно, внимание на дыхании и шагах"),
+  const morn = { name: "Сессия 1", inc: "без наклона", segs: [
+    wkSeg(15, 4.5, "Спокойный темп"),
     wkSeg(rest ? 25 : 20, L.base, "Рабочий темп", 1),
     wkSeg(5, 4, "Заминка")] };
   if (!rest) return [morn];
   const iv = [];
   for (let i = 0; i < (long ? 6 : 5); i++) { iv.push(wkSeg(3, L.base, "Рабочий темп", 1)); iv.push(wkSeg(2, L.fast, "Бодро, ускорение", 1)); }
-  return [morn, { name: long ? "Днём" : "Вечер", when: long ? "12:00" : "18:15", inc: L.inc, segs: [wkSeg(5, 4, "Разминка"), ...iv, wkSeg(5, 4, "Заминка")] }];
+  return [morn, { name: "Сессия 2", inc: L.inc, segs: [wkSeg(5, 4, "Разминка"), ...iv, wkSeg(5, 4, "Заминка")] }];
 }
 const wkMins = s => sum(s.segs.map(x => x.m));
 const wkSteps = s => Math.round(sum(s.segs.map(x => x.v * x.m / 60 * 1000 / 0.7)) / 100) * 100;
@@ -755,15 +754,14 @@ function vWalk() {
   </div>
   <div class="card">
     <div class="card-h"><div><div class="eyebrow">Неделя ${w} · ${WK_STRENGTH.includes(d) ? "день силовой: ходьба покороче" : "день без силовой: основная ходьба"}</div><h2>${WK_DN[d]}, ${prettyDay(addDays(TR_START, (w - 1) * 7 + d))}${isToday ? " · сегодня" : ""}</h2></div></div>
-    <div class="grid3">
-      <div class="tile"><span class="v">${tm} мин</span><span class="k">на дорожке</span></div>
+    <div class="grid2">
+      <div class="tile"><span class="v">${tm} мин</span><span class="k">на дорожке${S2.length > 1 ? ", 2 сессии" : ""}</span></div>
       <div class="tile"><span class="v">≈ ${fmtN(st)}</span><span class="k">шагов на дорожке</span></div>
-      <div class="tile"><span class="v">≈ ${fmtN(st + 2500)}</span><span class="k">за день с домашними</span></div>
     </div>
   </div>
   ${S2.map((s, si) => { let acc = 0; const key = wkKey(w, d, si), running = wkRun && wkRun.key === key; return `
   <div class="card">
-    <div class="card-h"><h2>${s.name}, ${s.when}</h2><span class="meta">${wkMins(s)} мин · наклон: ${s.inc} · ≈ ${fmtN(wkSteps(s))} шагов</span></div>
+    <div class="card-h"><h2>${s.name}</h2><span class="meta">${wkMins(s)} мин · наклон: ${s.inc} · ≈ ${fmtN(wkSteps(s))} шагов</span></div>
     <div class="wk-strip" aria-hidden="true">${s.segs.map((x, i) => `<i class="${x.w ? "w" : ""}" data-wks="${key}-${i}" style="flex:${x.m}"></i>`).join("")}</div>
     <div class="list">${s.segs.map(x => { const a = acc; acc += x.m; return `<div class="li"><span class="muted small" style="width:46px">${a}–${acc}</span><span class="num" style="width:74px">${x.v.toFixed(1)} км/ч</span><span class="grow small">${esc(x.t)}</span></div>`; }).join("")}</div>
     <div class="row" style="justify-content:space-between">
@@ -771,7 +769,6 @@ function vWalk() {
       <label class="check"><input type="checkbox" data-act="wkdone" data-si="${si}" ${wkDone(key) ? "checked" : ""}> Сделано</label>
     </div>
   </div>`; }).join("")}
-  ${d >= 5 ? `<div class="note">В выходные вторую сессию можно перенести на любое удобное время.</div>` : ""}
   <div class="card">
     <h2>Правила ходьбы</h2>
     <ul class="tr-rules">${WK_RULES.map(r => `<li>${esc(r)}</li>`).join("")}</ul>
@@ -826,7 +823,8 @@ function wkPause(b) {
 document.addEventListener("visibilitychange", () => { if (!document.hidden && wkRun && !wkRun.paused && !wkRun.done) wkHold(); });
 function wkTodayRows() {
   const t = wkToday(); if (!t) return "";
-  return wkSessions(t.w, t.d).map((s, si) => `<label class="check"><input type="checkbox" data-act="wkdonet" data-w="${t.w}" data-d="${t.d}" data-si="${si}" ${wkDone(wkKey(t.w, t.d, si)) ? "checked" : ""}> <span class="grow">Дорожка: ${s.name.toLowerCase()}, ${wkMins(s)} мин</span></label>`).join("");
+  const S2n = wkSessions(t.w, t.d).length;
+  return wkSessions(t.w, t.d).map((s, si) => `<label class="check"><input type="checkbox" data-act="wkdonet" data-w="${t.w}" data-d="${t.d}" data-si="${si}" ${wkDone(wkKey(t.w, t.d, si)) ? "checked" : ""}> <span class="grow">Дорожка${S2n > 1 ? ", сессия " + (si + 1) : ""}: ${wkMins(s)} мин</span></label>`).join("");
 }
 
 /* ---------- render ---------- */
