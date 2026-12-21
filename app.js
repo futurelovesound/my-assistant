@@ -645,12 +645,19 @@ function trToggle(w, day, id, on) {
   }
 }
 function vTrain() {
+  const m = ui.trMode || "gym";
+  return `
+  <div><h1>Тренировки</h1></div>
+  <div class="seg tr-mode">${[["gym", "Силовая"], ["walk", "Дорожка"]].map(([v, l]) => `<button data-act="trmode" data-v="${v}" class="${m === v ? "on" : ""}" aria-pressed="${m === v}">${l}</button>`).join("")}</div>
+  ${m === "walk" ? vWalk() : vGym()}`;
+}
+function vGym() {
   if (!ui.trW) { ui.trW = trWeekOf(todayKey()); ui.trD = trDayOf(todayKey()); }
   const w = ui.trW, day = ui.trD, p = TR_PLAN[day], key = trKey(w, day), d = getTraining().done[key] || {}, st = trStats(w, day);
   const today = trDateToSession(todayKey());
   return `
-  <div><div class="eyebrow">Тренировки · дома с гантелями</div><h1>Программа на попу</h1>
-    <p class="small muted" style="margin:6px 0 0">3 раза в неделю по 45–50 минут. Вес растёт раз в 2 недели. Отмечай сделанные подходы.</p></div>
+  <div><h2>Тренировки на попу</h2>
+    <p class="small muted" style="margin:4px 0 0">Дома с гантелями, пн/ср/пт по 45–50 минут. Вес растёт раз в 2 недели. Отмечай сделанные подходы.</p></div>
   <div class="stack" style="gap:8px">
     <div class="eyebrow">Неделя программы</div>
     <div class="tr-weeks">${Array.from({ length: TR_WEEKS }, (_, i) => `<button data-act="trw" data-n="${i + 1}" class="${i + 1 === w ? "on" : ""}" aria-pressed="${i + 1 === w}">${i + 1}${trStats(i + 1, "mon").cnt + trStats(i + 1, "wed").cnt + trStats(i + 1, "fri").cnt ? "<i></i>" : ""}</button>`).join("")}</div>
@@ -681,12 +688,145 @@ function vTrain() {
   </div>`;
 }
 function trTodayCard(k) {
-  const s = trDateToSession(k); if (!s) return "";
-  const p = TR_PLAN[s.day], st = trStats(s.w, s.day);
+  const s = k === todayKey() ? trDateToSession(k) : null, walk = k === todayKey() ? wkTodayRows() : "";
+  if (!s && !walk) return "";
+  const p = s && TR_PLAN[s.day], st = s && trStats(s.w, s.day);
   return `<div class="card">
-    <div class="card-h"><div><div class="eyebrow">Тренировка по программе</div><h2>${p.name}, неделя ${s.w}</h2></div><button class="btn sm${st.cnt < st.total ? " pri" : ""}" data-act="tropen" data-w="${s.w}" data-d="${s.day}">${st.cnt ? (st.cnt < st.total ? "Продолжить" : "Открыть") : "Начать"}</button></div>
-    <div class="macro"><div class="l"><span>${esc(p.focus)}</span><span>${st.cnt} из ${st.total} подходов</span></div>${bar(st.cnt / st.total, "good")}</div>
+    <div class="card-h"><h2>Тренировки сегодня</h2><button class="btn sm" data-act="tropen" ${s ? `data-w="${s.w}" data-d="${s.day}"` : ""}>Открыть</button></div>
+    ${s ? `<div class="macro"><div class="l"><span>Силовая: ${p.name.toLowerCase()}, неделя ${s.w}</span><span>${st.cnt} из ${st.total} подходов</span></div>${bar(st.cnt / st.total, "good")}</div>` : ""}
+    ${walk}
   </div>`;
+}
+
+/* ---------- treadmill walking («Ходьба на дорожке»): every day, 8 weeks from the same start ---------- */
+const WK_DN = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"], WK_STRENGTH = [0, 2, 4];
+const WK_RULES = [
+  "Рабочий темп — когда можешь говорить, но петь уже не получается.",
+  "Не держись за поручни: так тратится меньше калорий, а часы недосчитают шаги. Поручни — только чтобы поменять скорость или если теряешь равновесие.",
+  "Наклон на этих дорожках меняется вручную, поэтому выставляй его до старта и не трогай до конца сессии.",
+  "Если тяжело, снизь скорость на 0,5 км/ч, но не сокращай время. Время важнее скорости.",
+  "Шаги считай телефоном в кармане или часами. Ещё 2–3 тысячи наберутся дома за день.",
+  "Если тянет или болит внизу живота, сбавь темп и сделай день полегче."
+];
+const wkLvl = w => w <= 2 ? { base: 5, fast: 5.5, inc: "без наклона" } : w <= 4 ? { base: 5.3, fast: 6, inc: "нижний уровень" } : w <= 6 ? { base: 5.5, fast: 6.2, inc: "средний уровень" } : { base: 5.5, fast: 6.5, inc: "средний уровень" };
+const wkSeg = (m, v, t, w) => ({ m, v, t, w: !!w });
+function wkSessions(w, d) {
+  const L = wkLvl(w), rest = !WK_STRENGTH.includes(d), long = d >= 5;
+  const morn = { name: "Утро", when: "06:15", inc: "без наклона", segs: [
+    wkSeg(15, 4.5, "Медитация на ходу: спокойно, внимание на дыхании и шагах"),
+    wkSeg(rest ? 25 : 20, L.base, "Рабочий темп", 1),
+    wkSeg(5, 4, "Заминка")] };
+  if (!rest) return [morn];
+  const iv = [];
+  for (let i = 0; i < (long ? 6 : 5); i++) { iv.push(wkSeg(3, L.base, "Рабочий темп", 1)); iv.push(wkSeg(2, L.fast, "Бодро, ускорение", 1)); }
+  return [morn, { name: long ? "Днём" : "Вечер", when: long ? "12:00" : "18:15", inc: L.inc, segs: [wkSeg(5, 4, "Разминка"), ...iv, wkSeg(5, 4, "Заминка")] }];
+}
+const wkMins = s => sum(s.segs.map(x => x.m));
+const wkSteps = s => Math.round(sum(s.segs.map(x => x.v * x.m / 60 * 1000 / 0.7)) / 100) * 100;
+const wkKey = (w, d, si) => `w${w}-d${d}-${si}`;
+const wkDayOf = k => (parseKey(k).getDay() + 6) % 7;
+const wkToday = () => { const n = Math.round((parseKey(todayKey()) - parseKey(TR_START)) / 864e5); return n < 0 || n >= TR_WEEKS * 7 ? null : { w: Math.floor(n / 7) + 1, d: n % 7 }; };
+const wkDone = key => !!(getTraining().walk || {})[key];
+const fmtN = n => n.toLocaleString("ru-RU");
+// «Сделано» on a session writes a «Ходьба» workout into today's «Спорт»; unticking removes it again.
+function wkToggle(w, d, si, on) {
+  const key = wkKey(w, d, si), s = wkSessions(w, d)[si];
+  const t = clone(getTraining()); t.walk = { ...(t.walk || {}) };
+  if (on) t.walk[key] = todayKey(); else delete t.walk[key];
+  const k = (getTraining().walk || {})[key] || todayKey(), dateK = typeof k === "string" && k.length === 10 ? k : todayKey();
+  put("training/main", t);
+  if (on) {
+    if (!getDay(todayKey()).workouts.some(x => x.tr === key)) {
+      const kg = lastWeight() || 65, min = wkMins(s);
+      mutDay(todayKey(), dd => dd.workouts.push({ id: uid(), type: "Ходьба", min, kcal: SPORTS["Ходьба"] * kg * min / 60, tr: key }));
+      toast(`Записала в «Спорт»: ходьба, ${min} мин`);
+    }
+  } else if (getDay(dateK).workouts.some(x => x.tr === key)) mutDay(dateK, dd => dd.workouts = dd.workouts.filter(x => x.tr !== key));
+}
+function vWalk() {
+  if (ui.wkW == null) { const t = wkToday(); ui.wkW = t ? t.w : trWeekOf(todayKey()); ui.wkD = t ? t.d : wkDayOf(todayKey()); }
+  const w = ui.wkW, d = ui.wkD, S2 = wkSessions(w, d), tm = sum(S2.map(wkMins)), st = sum(S2.map(wkSteps));
+  const t = wkToday(), isToday = t && t.w === w && t.d === d;
+  return `
+  <div class="stack" style="gap:8px">
+    <div class="eyebrow">Неделя</div>
+    <div class="tr-weeks">${Array.from({ length: TR_WEEKS }, (_, i) => `<button data-act="wkw" data-n="${i + 1}" class="${i + 1 === w ? "on" : ""}" aria-pressed="${i + 1 === w}">${i + 1}${Object.keys(getTraining().walk || {}).some(x => x.startsWith("w" + (i + 1) + "-")) ? "<i></i>" : ""}</button>`).join("")}</div>
+    <div class="seg tr-days7">${WK_DN.map((n, i) => `<button data-act="wkd" data-n="${i}" class="${i === d ? "on" : ""}" aria-pressed="${i === d}">${n}${wkSessions(w, i).every((_, si) => wkDone(wkKey(w, i, si))) ? "✓" : ""}</button>`).join("")}</div>
+  </div>
+  <div class="card">
+    <div class="card-h"><div><div class="eyebrow">Неделя ${w} · ${WK_STRENGTH.includes(d) ? "день силовой: ходьба покороче" : "день без силовой: основная ходьба"}</div><h2>${WK_DN[d]}, ${prettyDay(addDays(TR_START, (w - 1) * 7 + d))}${isToday ? " · сегодня" : ""}</h2></div></div>
+    <div class="grid3">
+      <div class="tile"><span class="v">${tm} мин</span><span class="k">на дорожке</span></div>
+      <div class="tile"><span class="v">≈ ${fmtN(st)}</span><span class="k">шагов на дорожке</span></div>
+      <div class="tile"><span class="v">≈ ${fmtN(st + 2500)}</span><span class="k">за день с домашними</span></div>
+    </div>
+  </div>
+  ${S2.map((s, si) => { let acc = 0; const key = wkKey(w, d, si), running = wkRun && wkRun.key === key; return `
+  <div class="card">
+    <div class="card-h"><h2>${s.name}, ${s.when}</h2><span class="meta">${wkMins(s)} мин · наклон: ${s.inc} · ≈ ${fmtN(wkSteps(s))} шагов</span></div>
+    <div class="wk-strip" aria-hidden="true">${s.segs.map((x, i) => `<i class="${x.w ? "w" : ""}" data-wks="${key}-${i}" style="flex:${x.m}"></i>`).join("")}</div>
+    <div class="list">${s.segs.map(x => { const a = acc; acc += x.m; return `<div class="li"><span class="muted small" style="width:46px">${a}–${acc}</span><span class="num" style="width:74px">${x.v.toFixed(1)} км/ч</span><span class="grow small">${esc(x.t)}</span></div>`; }).join("")}</div>
+    <div class="row" style="justify-content:space-between">
+      <button class="btn ${running ? "" : "pri"}" data-act="wkstart" data-si="${si}">${running ? "Заново" : "Старт"}</button>
+      <label class="check"><input type="checkbox" data-act="wkdone" data-si="${si}" ${wkDone(key) ? "checked" : ""}> Сделано</label>
+    </div>
+  </div>`; }).join("")}
+  ${d >= 5 ? `<div class="note">В выходные вторую сессию можно перенести на любое удобное время.</div>` : ""}
+  <div class="card">
+    <h2>Правила ходьбы</h2>
+    <ul class="tr-rules">${WK_RULES.map(r => `<li>${esc(r)}</li>`).join("")}</ul>
+    <div class="small muted">Шаги посчитаны примерно: шаг около 70 см при росте 169 см.</div>
+  </div>`;
+}
+/* Timer lives outside #main so re-renders don't reset it; it walks through segments by wall clock. */
+let wkRun = null, wkLock = null;
+function wkTimerEl() {
+  let el = document.getElementById("wk-timer");
+  if (!el) { el = document.createElement("div"); el.id = "wk-timer"; el.className = "wk-timer"; el.setAttribute("role", "status"); el.setAttribute("aria-live", "polite"); el.hidden = true;
+    el.innerHTML = `<div><div class="now"></div><div class="nx"></div></div><div class="left">0:00</div><div class="row" style="flex-wrap:nowrap"><button class="btn sm" data-act="wkpause">Пауза</button><button class="btn sm" data-act="wkstop">Стоп</button></div>`;
+    document.body.appendChild(el); }
+  return el;
+}
+function wkTick() {
+  if (!wkRun) return;
+  const el = wkTimerEl(), ms = wkRun.paused ? wkRun.el : wkRun.el + (Date.now() - wkRun.t0);
+  let t = ms / 1000, i = 0;
+  while (i < wkRun.segs.length && t >= wkRun.segs[i].m * 60) { t -= wkRun.segs[i].m * 60; i++; }
+  document.querySelectorAll(".wk-strip i.on").forEach(x => x.classList.remove("on"));
+  if (i >= wkRun.segs.length) {
+    el.querySelector(".now").textContent = "Готово! Отметь «Сделано»"; el.querySelector(".nx").textContent = ""; el.querySelector(".left").textContent = "0:00";
+    try { navigator.vibrate && navigator.vibrate(300); } catch (e) {}
+    clearInterval(wkRun.iv); wkRun.done = true; wkRelease(); return;
+  }
+  if (wkRun.last !== undefined && wkRun.last !== i) try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {}
+  wkRun.last = i;
+  const s = wkRun.segs[i], left = Math.ceil(s.m * 60 - t), n = wkRun.segs[i + 1];
+  el.querySelector(".now").textContent = `${s.v.toFixed(1)} км/ч — ${s.t}`;
+  el.querySelector(".nx").textContent = n ? `Дальше: ${n.v.toFixed(1)} км/ч` : "Последний отрезок";
+  el.querySelector(".left").textContent = Math.floor(left / 60) + ":" + z(left % 60);
+  const b = document.querySelector(`[data-wks="${wkRun.key}-${i}"]`); if (b) b.classList.add("on");
+}
+async function wkHold() { try { if ("wakeLock" in navigator && !wkLock) { wkLock = await navigator.wakeLock.request("screen"); wkLock.addEventListener("release", () => wkLock = null); } } catch (e) {} }
+function wkRelease() { try { wkLock && wkLock.release(); } catch (e) {} wkLock = null; }
+function wkStart(si) {
+  if (wkRun) clearInterval(wkRun.iv);
+  const s = wkSessions(ui.wkW, ui.wkD)[si];
+  wkRun = { key: wkKey(ui.wkW, ui.wkD, si), segs: s.segs, el: 0, t0: Date.now(), paused: false };
+  wkRun.iv = setInterval(wkTick, 500); wkHold();
+  const el = wkTimerEl(); el.hidden = false; el.querySelector("[data-act=wkpause]").textContent = "Пауза";
+  render(); wkTick();
+}
+function wkStop() { if (wkRun) clearInterval(wkRun.iv); wkRun = null; wkRelease(); wkTimerEl().hidden = true; document.querySelectorAll(".wk-strip i.on").forEach(x => x.classList.remove("on")); render(); }
+function wkPause(b) {
+  if (!wkRun || wkRun.done) return;
+  if (wkRun.paused) { wkRun.t0 = Date.now(); wkRun.paused = false; b.textContent = "Пауза"; wkHold(); }
+  else { wkRun.el += Date.now() - wkRun.t0; wkRun.paused = true; b.textContent = "Дальше"; wkRelease(); }
+  wkTick();
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && wkRun && !wkRun.paused && !wkRun.done) wkHold(); });
+function wkTodayRows() {
+  const t = wkToday(); if (!t) return "";
+  return wkSessions(t.w, t.d).map((s, si) => `<label class="check"><input type="checkbox" data-act="wkdonet" data-w="${t.w}" data-d="${t.d}" data-si="${si}" ${wkDone(wkKey(t.w, t.d, si)) ? "checked" : ""}> <span class="grow">Дорожка: ${s.name.toLowerCase()}, ${wkMins(s)} мин</span></label>`).join("");
 }
 
 /* ---------- render ---------- */
@@ -739,7 +879,13 @@ document.addEventListener("click", e => {
   else if (a === "water") mutDay(k, d => d.water = Math.max(0, (d.water || 0) + +b.dataset.n));
   else if (a === "trw") { ui.trW = +b.dataset.n; render(); }
   else if (a === "trd") { ui.trD = b.dataset.d; render(); }
-  else if (a === "tropen") { ui.trW = +b.dataset.w; ui.trD = b.dataset.d; ui.view = "train"; try { history.replaceState(null, "", "#train"); } catch (er) {} window.scrollTo(0, 0); render(); }
+  else if (a === "trmode") { ui.trMode = b.dataset.v; render(); }
+  else if (a === "wkw") { ui.wkW = +b.dataset.n; render(); }
+  else if (a === "wkd") { ui.wkD = +b.dataset.n; render(); }
+  else if (a === "wkstart") wkStart(+b.dataset.si);
+  else if (a === "wkpause") wkPause(b);
+  else if (a === "wkstop") wkStop();
+  else if (a === "tropen") { if (b.dataset.w) { ui.trW = +b.dataset.w; ui.trD = b.dataset.d; ui.trMode = "gym"; } else ui.trMode = "walk"; ui.view = "train"; try { history.replaceState(null, "", "#train"); } catch (er) {} window.scrollTo(0, 0); render(); }
   else if (a === "delwork") mutDay(k, d => d.workouts = d.workouts.filter(w => w.id !== b.dataset.id));
   else if (a === "meal") { ui.meal = b.dataset.m; render(); }
   else if (a === "addfood") {
@@ -795,6 +941,8 @@ document.addEventListener("change", e => {
     mutDay(k, d => { const t = d.tasks.find(x => x.id === id); if (t) t.done = el.checked; });
     if (t0 && t0.goalId) mutPlan(ymOf(k), p => { const g = p.goals.find(x => x.id === t0.goalId); if (g) g.progress = Math.max(0, g.progress + (el.checked ? 1 : -1)); });
   }
+  else if (el.dataset.act === "wkdone") wkToggle(ui.wkW, ui.wkD, +el.dataset.si, el.checked);
+  else if (el.dataset.act === "wkdonet") wkToggle(+el.dataset.w, +el.dataset.d, +el.dataset.si, el.checked);
   else if (el.dataset.act === "trset") trToggle(ui.trW, ui.trD, el.dataset.id, el.checked);
   else if (el.dataset.act === "vit") mutDay(k, d => d.health.vit = el.checked);
   else if (el.dataset.act === "gdone") mutPlan(ui.month, p => { const g = p.goals.find(x => x.id === el.dataset.id); if (g) g.done = el.checked; });

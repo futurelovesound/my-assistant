@@ -208,6 +208,23 @@ form.inline input{flex:1}
 .tr-rules{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px}
 .tr-warn{border-left:3px solid var(--gold);background:var(--gold-soft);border-radius:0 10px 10px 0;padding:10px 12px;font-size:.9rem}
 @media (max-width:380px){nav.tabs button{font-size:.6rem}}
+.tr-mode{display:grid;grid-template-columns:1fr 1fr}
+.tr-mode button{padding:10px}
+.tr-days7{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.tr-days7 button{padding:8px 0}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.wk-strip{display:flex;height:26px;border-radius:8px;overflow:hidden;gap:2px}
+.wk-strip i{display:block;background:var(--gold-soft)}
+.wk-strip i.w{background:var(--pink)}
+.wk-strip i.on{outline:3px solid var(--ink);outline-offset:-3px}
+.wk-timer{position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom,0px));z-index:19;background:var(--ink);color:var(--bg);padding:12px max(16px,env(safe-area-inset-left,0px));display:flex;gap:8px 16px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.wk-timer .now{font-weight:700}
+.wk-timer .nx{font-size:.82rem;opacity:.75}
+.wk-timer .left{font-family:var(--f-display);font-size:1.8rem;line-height:1}
+.wk-timer .btn{background:transparent;color:var(--bg);border-color:var(--bg)}
+body:has(.wk-timer:not([hidden])) #app{padding-bottom:190px}
+@media (min-width:760px){.wk-timer{bottom:0}}
+
 @media (prefers-reduced-motion:no-preference){.bar > i{transition:width .4s ease}}
 </style>
 </head>
